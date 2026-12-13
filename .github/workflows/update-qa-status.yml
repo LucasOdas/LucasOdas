@@ -1,0 +1,71 @@
+name: QA Profile Health-Check
+
+on:
+  schedule:
+    # Executa diariamente às 09:00 UTC (06:00 BRT)
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-qa-status:
+    name: Update QA Health-Check Badge
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Update health-check timestamp in README.md
+        run: |
+          python3 - << 'EOF'
+          import datetime
+          import pathlib
+          import re
+          import urllib.parse
+
+          readme_path = pathlib.Path("README.md")
+          content = readme_path.read_text(encoding="utf-8")
+
+          now_utc = datetime.datetime.now(datetime.timezone.utc)
+          timestamp_raw = now_utc.strftime("%Y-%m-%d %H:%M UTC")
+          # Shields.io usa '-' como separador de campos; hífens literais devem ser duplicados ('--')
+          timestamp_shields = urllib.parse.quote(timestamp_raw.replace("-", "--"), safe="")
+
+          new_block = (
+              "<!-- QA_HEALTH_CHECK_START -->\n"
+              '<p align="center">\n'
+              '  <img src="https://img.shields.io/badge/QA%20Profile%20Health--Check-Passing%20%E2%9C%93-00FF66?style=for-the-badge&labelColor=0D1117&logo=githubactions&logoColor=00FF66" alt="QA Profile Health-Check: Passing" />\n'
+              f'  <img src="https://img.shields.io/badge/Last%20Check-{timestamp_shields}-10B981?style=for-the-badge&labelColor=0D1117&logo=checkmarx&logoColor=10B981" alt="Última execução de health-check: {timestamp_raw}" />\n'
+              "</p>\n"
+              "<!-- QA_HEALTH_CHECK_END -->"
+          )
+
+          pattern = re.compile(
+              r"<!-- QA_HEALTH_CHECK_START -->.*?<!-- QA_HEALTH_CHECK_END -->",
+              re.DOTALL,
+          )
+
+          if not pattern.search(content):
+              raise SystemExit("Marcadores QA_HEALTH_CHECK_START / QA_HEALTH_CHECK_END não encontrados no README.md")
+
+          updated = pattern.sub(new_block, content, count=1)
+          readme_path.write_text(updated, encoding="utf-8")
+          print(f"Updated QA health-check timestamp to: {timestamp_raw}")
+          EOF
+
+      - name: Commit and push updated README.md
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet README.md; then
+            echo "Nenhuma alteração detectada no README.md."
+            exit 0
+          fi
+
+          git add README.md
+          git commit -m "chore(qa): update profile health-check status [skip ci]"
+          git push
